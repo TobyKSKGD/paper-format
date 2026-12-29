@@ -1,0 +1,21 @@
+# Local Codex settings and private manuscripts
+/.codex/
+/.agents/
+/test/
+**/work/
+**/output/
+*.[dD][oO][cC]*
+*.dotx
+*.pdf
+*.posf
+*.zip
+*audit*.json
+~$*
+
+# Local environment
+.env
+.env.*
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
