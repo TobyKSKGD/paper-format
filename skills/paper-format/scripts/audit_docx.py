@@ -52,6 +52,50 @@ def properties(root):
     return result
 
 
+HAN = r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002ffff]"
+LATIN_DIGIT = r"[A-Za-z0-9Ａ-Ｚａ-ｚ０-９]"
+GAP = r"[ \u00a0\u2000-\u200a\u202f\u3000]+"
+TEXT_BREAKS = {f"{{{W}}}{tag}" for tag in (
+    "tab", "br", "cr", "p", "drawing", "object", "fldChar", "sym", "pict", "ptab",
+)}
+TEXT_CHECKS = {
+    "mixed_spacing": re.compile(
+        rf"(?<={HAN}){GAP}(?={LATIN_DIGIT})|(?<={LATIN_DIGIT}){GAP}(?={HAN})"
+    ),
+    "markdown": re.compile(
+        r"^ *(?:#{1,6} |[-*+] |```|~~~|> )|\*\*[^*\n]+\*\*|__[^_\n]+__|"
+        r"`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)|^ *\|? *:?-{3,}:? *\|",
+        re.MULTILINE,
+    ),
+}
+
+
+def paragraph_text(node):
+    """Join adjacent runs without joining separate lines or nested text boxes."""
+    for child in node:
+        if child.tag == f"{{{W}}}t":
+            yield child.text or ""
+        elif child.tag in TEXT_BREAKS:
+            yield "\n"
+        else:
+            yield from paragraph_text(child)
+
+
+def review_text(parts):
+    # Report locations only. A candidate can be intentional, e.g. quoted syntax.
+    findings = []
+    for name, root in parts.items():
+        if not re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml", name):
+            continue
+        for number, paragraph in enumerate(root.iter(f"{{{W}}}p"), 1):
+            text = "".join(paragraph_text(paragraph))
+            for kind, pattern in TEXT_CHECKS.items():
+                count = sum(1 for _ in pattern.finditer(text))
+                if count:
+                    findings.append({"part": name, "paragraph": number, "kind": kind, "count": count})
+    return findings
+
+
 def read_package(path, template=None):
     path = path.resolve()
     raw = path.read_bytes()
@@ -91,6 +135,7 @@ def read_package(path, template=None):
                 }
         word_roots = {name: root for name, root in roots.items()
                       if name.startswith("word/") and name.endswith(".xml")}
+        report["text_review"] = review_text(word_roots)
         anchors = set()
         for root in word_roots.values():
             for tag in ("commentRangeStart", "commentRangeEnd", "commentReference"):
